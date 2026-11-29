@@ -9,6 +9,7 @@ NO_COLOR=$'\033[0m'
 
 RETRY_PATTERNS=(
   "connect timed out"
+  "Read timed out"
   "Connect Timeout Error"
   "Could not install Gradle distribution from"
   "Timeout has been exceeded"
