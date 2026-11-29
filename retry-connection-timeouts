@@ -17,6 +17,7 @@ RETRY_PATTERNS=(
   "Could not get resource"
   "Could not resolve all files for configuration"
   "Received status code 429 from server"
+  "429 status code"
   "Received status code 50"
   "Server returned HTTP response code: 50"
   "ArtifactNotFoundException: Could not find gradle-api"
