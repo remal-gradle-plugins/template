@@ -1,0 +1,44 @@
+// Enables the remote build cache on CI when credentials are present.
+// Installed into ~/.gradle/init.d/ by CI workflows; no-ops locally or when
+// the secrets are absent (any repo outside the remal-gradle-plugins org).
+initscript {
+    repositories {
+        if (System.getenv('CI') == 'true') {
+            maven {
+                name = 'googleMavenCentralMirror'
+                url = uri('https://maven-central.storage-download.googleapis.com/maven2/')
+                mavenContent { releasesOnly() }
+            }
+        }
+        gradlePluginPortal()
+        mavenCentral()
+    }
+    dependencies {
+        classpath 'com.github.burrunan:gradle-s3-build-cache:1.9.12'
+    }
+}
+
+import com.github.burrunan.s3cache.AwsS3BuildCache
+import com.github.burrunan.s3cache.internal.AwsS3BuildCacheServiceFactory
+
+if (System.getenv('CI') != 'true'
+    || !System.getenv('BUILD_CACHE_ACCESS_KEY_ID')
+    || !System.getenv('BUILD_CACHE_SECRET_KEY')
+) {
+    return
+}
+
+gradle.settingsEvaluated { settings ->
+    settings.buildCache {
+        registerBuildCacheService(AwsS3BuildCache, AwsS3BuildCacheServiceFactory)
+        remote(AwsS3BuildCache) {
+            region = 'us-east-va'
+            bucket = 'remal-gradle-build-cache'
+            endpoint = 'https://s3.us-east-va.io.cloud.ovh.us'
+            prefix = "repo/${System.getenv('GITHUB_REPOSITORY')}/"
+            awsAccessKeyId = System.getenv('BUILD_CACHE_ACCESS_KEY_ID')
+            awsSecretKey = System.getenv('BUILD_CACHE_SECRET_KEY')
+            push = true
+        }
+    }
+}

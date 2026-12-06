@@ -66,6 +66,9 @@ jobs:
       cancel-in-progress: true
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      BUILD_CACHE_ACCESS_KEY_ID: ${{secrets.OVH_US_GRADLE_BUILD_CACHE_ACCESS}}
+      BUILD_CACHE_SECRET_KEY: ${{secrets.OVH_US_GRADLE_BUILD_CACHE_SECRET}}
     steps:
     - name: Fail if fail-build label is present
       if: ${{github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'fail-build')}}
@@ -96,6 +99,11 @@ jobs:
       uses: gradle/actions/setup-gradle@v6
       with:
         add-job-summary: never
+
+    - name: Install remote build cache init script
+      run: |
+        mkdir -p "${GRADLE_USER_HOME:-${HOME}/.gradle}/init.d"
+        cp .github/gradle/remote-build-cache.init.gradle "${GRADLE_USER_HOME:-${HOME}/.gradle}/init.d/"
 
     - name: Download dependencies
       run: |
