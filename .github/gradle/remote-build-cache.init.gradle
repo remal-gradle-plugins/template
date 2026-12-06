@@ -14,7 +14,7 @@ initscript {
         mavenCentral()
     }
     dependencies {
-        classpath 'com.github.burrunan:gradle-s3-build-cache:1.9.12'
+        classpath 'com.github.burrunan.s3-build-cache:com.github.burrunan.s3-build-cache.gradle.plugin:1.9.12'
     }
 }
 
