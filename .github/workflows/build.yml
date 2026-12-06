@@ -26,6 +26,7 @@ permissions:
   contents: write
   actions: write
   checks: read
+  id-token: write
 
 concurrency:
   group: build-${{github.ref}}
@@ -256,12 +257,18 @@ jobs:
     env:
       DISABLE_COMPILATION: 'true'
       DISABLE_VERIFICATION: 'true'
-      GITHUB_ACTIONS_TOKEN: ${{secrets.PUSH_BACK_TOKEN}}
     steps:
+    - name: Get GitHub Token
+      id: get-token
+      uses: remal/github-repository-token-issuer@v1
+      with:
+        scopes: |
+          contents: write
+
     - name: Checkout repository
       uses: actions/checkout@v7
       with:
-        token: ${{secrets.PUSH_BACK_TOKEN}}
+        token: ${{steps.get-token.outputs.token}}
         submodules: recursive
         fetch-depth: 1
 
@@ -380,8 +387,14 @@ jobs:
     env:
       DISABLE_COMPILATION: 'true'
       DISABLE_VERIFICATION: 'true'
-      PUSH_BACK_TOKEN: ${{secrets.PUSH_BACK_TOKEN}}
     steps:
+    - name: Get GitHub Token
+      id: get-token
+      uses: remal/github-repository-token-issuer@v1
+      with:
+        scopes: |
+          contents: write
+
     - name: Checkout repository
       uses: actions/checkout@v7
       with:
@@ -429,9 +442,8 @@ jobs:
         ./gradlew-retry-connection-timeouts publishPlugins "-Pgradle.publish.key=${PLUGINS_PORTAL_KEY}" "-Pgradle.publish.secret=${PLUGINS_PORTAL_SECRET}"
 
     - name: Push back published versions
-      if: ${{env.PUSH_BACK_TOKEN}}
       env:
-        GITHUB_ACTIONS_TOKEN: ${{env.PUSH_BACK_TOKEN}}
+        GITHUB_ACTIONS_TOKEN: ${{steps.get-token.outputs.token}}
       run: |
         ./gradlew-retry-connection-timeouts pushBackPublishedVersions
 
@@ -459,8 +471,14 @@ jobs:
     env:
       DISABLE_COMPILATION: 'true'
       DISABLE_VERIFICATION: 'true'
-      PUSH_BACK_TOKEN: ${{secrets.PUSH_BACK_TOKEN}}
     steps:
+    - name: Get GitHub Token
+      id: get-token
+      uses: remal/github-repository-token-issuer@v1
+      with:
+        scopes: |
+          contents: write
+
     - name: Checkout repository
       uses: actions/checkout@v7
       with:
@@ -513,8 +531,7 @@ jobs:
         ./gradlew-retry-connection-timeouts publishToSonatype closeAndReleaseSonatypeStagingRepository "-PsonatypeUsername=${OSS_USER}" "-PsonatypePassword=${OSS_PASSWORD}" "-Psigning.key=${SIGNING_SECRET_KEY_RING}" "-Psigning.password=${SIGNING_PASSWORD}"
 
     - name: Push back published versions
-      if: ${{env.PUSH_BACK_TOKEN}}
       env:
-        GITHUB_ACTIONS_TOKEN: ${{env.PUSH_BACK_TOKEN}}
+        GITHUB_ACTIONS_TOKEN: ${{steps.get-token.outputs.token}}
       run: |
         ./gradlew-retry-connection-timeouts pushBackPublishedVersions
