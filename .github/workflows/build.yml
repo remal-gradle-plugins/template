@@ -154,6 +154,7 @@ jobs:
               || name.startsWith('JAVA_HOME')
               || name.startsWith('GRADLE_BUILD_ACTION_')
               || name.startsWith('DEVELOCITY_INJECTION_')
+              || name.startsWith('BUILD_CACHE_')
               || name === 'GRADLE_ACTION_ID'
               || name === 'GRADLE_USER_HOME'
               || name === 'MAVEN_ARGS'
