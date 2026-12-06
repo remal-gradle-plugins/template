@@ -28,14 +28,19 @@ if (System.getenv('CI') != 'true'
     return
 }
 
+def remoteBuildCacheEndpoint = 'https://s3.us-east-va.io.cloud.ovh.us'
+def remoteBuildCacheBucket = 'remal-gradle-build-cache'
+def remoteBuildCachePrefix = "repos/${System.getenv('GITHUB_REPOSITORY')}/"
+
 gradle.settingsEvaluated { settings ->
+    logger.lifecycle("Remote build cache at ${remoteBuildCacheEndpoint}, bucket ${remoteBuildCacheBucket}, prefix ${remoteBuildCachePrefix}, push enabled")
     settings.buildCache {
         registerBuildCacheService(AwsS3BuildCache, AwsS3BuildCacheServiceFactory)
         remote(AwsS3BuildCache) {
             region = 'us-east-va'
-            bucket = 'remal-gradle-build-cache'
-            endpoint = 'https://s3.us-east-va.io.cloud.ovh.us'
-            prefix = "repos/${System.getenv('GITHUB_REPOSITORY')}/"
+            bucket = remoteBuildCacheBucket
+            endpoint = remoteBuildCacheEndpoint
+            prefix = remoteBuildCachePrefix
             awsAccessKeyId = System.getenv('BUILD_CACHE_ACCESS_KEY_ID')
             awsSecretKey = System.getenv('BUILD_CACHE_SECRET_KEY')
             // OVH rejects the legacy REDUCED_REDUNDANCY storage class that the plugin uses by default.
