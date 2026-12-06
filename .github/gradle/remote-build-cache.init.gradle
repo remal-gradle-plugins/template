@@ -39,7 +39,6 @@ gradle.settingsEvaluated { settings ->
             awsAccessKeyId = System.getenv('BUILD_CACHE_ACCESS_KEY_ID')
             awsSecretKey = System.getenv('BUILD_CACHE_SECRET_KEY')
             // OVH rejects the legacy REDUCED_REDUNDANCY storage class that the plugin uses by default.
-            // Kotlin `var isReducedRedundancy` exposes setReducedRedundancy to Groovy.
             reducedRedundancy = false
             push = true
         }
