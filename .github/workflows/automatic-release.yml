@@ -49,6 +49,7 @@ defaults:
 jobs:
   automatic-release:
     name: Automatic release
+    if: ${{github.repository_owner == 'remal-gradle-plugins'}}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     concurrency: automatic-release
