@@ -35,7 +35,7 @@ gradle.settingsEvaluated { settings ->
             region = 'us-east-va'
             bucket = 'remal-gradle-build-cache'
             endpoint = 'https://s3.us-east-va.io.cloud.ovh.us'
-            prefix = "repo/${System.getenv('GITHUB_REPOSITORY')}/"
+            prefix = "repos/${System.getenv('GITHUB_REPOSITORY')}/"
             awsAccessKeyId = System.getenv('BUILD_CACHE_ACCESS_KEY_ID')
             awsSecretKey = System.getenv('BUILD_CACHE_SECRET_KEY')
             // OVH rejects the legacy REDUCED_REDUNDANCY storage class that the plugin uses by default.
