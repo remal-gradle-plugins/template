@@ -40,7 +40,7 @@ jobs:
               hit="$(gh api --paginate "repos/${GH_REPO}/check-runs/${check_run_id}/annotations?per_page=100" \
                 --jq '[.[] | select(.annotation_level == "failure" and .message == "https://repo.maven.apache.org")] | any')"
               if [[ "${hit}" == "true" ]]; then
-                echo "Maven Central 429 detected; waiting 1 minute before rerunning failed jobs"
+                echo "Maven Central 429 detected; waiting 1 minute and rerun failed jobs"
                 sleep 60
                 gh run rerun "${RUN_ID}" --failed
                 exit 0
