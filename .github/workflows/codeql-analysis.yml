@@ -46,6 +46,9 @@ jobs:
           spring.cloud.aws.s3.path-style-access-enabled: 'true'
           spring.cloud.aws.credentials.access-key: ${{secrets.OVH_US_MAVEN_CENTRAL_MIRROR_ACCESS}}
           spring.cloud.aws.credentials.secret-key: ${{secrets.OVH_US_MAVEN_CENTRAL_MIRROR_SECRET}}
+          kagami.upstream.failure-threshold: '20'
+          kagami.upstream.open-duration: 10s
+          logging.level.am.ik.kagami.repository: DEBUG
           management.otlp.metrics.export.enabled: 'false'
     steps:
     - name: Setup Java ${{env.DEFAULT_JAVA_VERSION}}
