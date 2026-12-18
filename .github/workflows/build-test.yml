@@ -59,7 +59,7 @@ jobs:
       MAVEN_CENTRAL_MIRROR_ACCESS: ${{secrets.OVH_US_MAVEN_CENTRAL_MIRROR_ACCESS}}
     services:
       kagami:
-        image: ghcr.io/making/kagami:jvm
+        image: ghcr.io/making/kagami:jvm@sha256:efd0732e963773a7d9937d6c092842167a4e71a345947dfb46aa8edb637fbcaa
         ports:
         - 8080:8080
         env:
