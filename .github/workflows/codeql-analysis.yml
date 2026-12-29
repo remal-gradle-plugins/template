@@ -29,62 +29,42 @@ jobs:
     name: CodeQL Analysis
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    env:
-      MAVEN_CENTRAL_MIRROR_ACCESS: ${{secrets.OVH_US_MAVEN_CENTRAL_MIRROR_ACCESS}}
-    services:
-      kagami:
-        image: ghcr.io/making/kagami:jvm
-        ports:
-        - 8080:8080
-        env:
-          kagami.repositories.central.url: https://repo.maven.apache.org/maven2
-          kagami.repositories.gradle-plugins.url: https://plugins.gradle.org/m2
-          kagami.storage.type: s3
-          kagami.storage.s3.bucket: remal-maven-central-mirror
-          spring.cloud.aws.region.static: us-east-va
-          spring.cloud.aws.s3.endpoint: https://s3.us-east-va.io.cloud.ovh.us
-          spring.cloud.aws.s3.path-style-access-enabled: 'true'
-          spring.cloud.aws.credentials.access-key: ${{secrets.OVH_US_MAVEN_CENTRAL_MIRROR_ACCESS}}
-          spring.cloud.aws.credentials.secret-key: ${{secrets.OVH_US_MAVEN_CENTRAL_MIRROR_SECRET}}
-          kagami.upstream.failure-threshold: '2147483647' # effectively disables the circuit breaker: never opens
-          logging.level.am.ik.kagami.repository: DEBUG
-          management.otlp.metrics.export.enabled: 'false'
     steps:
+    - name: Checkout repository
+      uses: actions/checkout@v7
+      with:
+        submodules: recursive
+        fetch-depth: 2
+
+    - name: Add problem matcher for Maven Central 429
+      run: echo "::add-matcher::.github/problem-matchers/maven-central-429.json"
+
     - name: Setup Java ${{env.DEFAULT_JAVA_VERSION}}
       uses: actions/setup-java@v6
       with:
         java-version: |
           ${{env.DEFAULT_JAVA_VERSION}}
         distribution: temurin
-    - name: Checkout repository
-      uses: actions/checkout@v7
+
+    - name: Setup Maven Central mirror
+      uses: ./.github/actions/setup-maven-central-mirror
       with:
-        submodules: recursive
-        fetch-depth: 2
-    - name: Add problem matcher for Maven Central 429
-      run: echo "::add-matcher::.github/problem-matchers/maven-central-429.json"
-    - name: Validate Gradle Wrapper
-      uses: Wandalen/wretry.action@v3.8.0
-      with:
-        action: gradle/actions/wrapper-validation@v6
-        attempt_limit: 3
-        attempt_delay: 5000
+        access-key: ${{secrets.OVH_US_MAVEN_CENTRAL_MIRROR_ACCESS}}
+        secret-key: ${{secrets.OVH_US_MAVEN_CENTRAL_MIRROR_SECRET}}
+
     - name: Setup Gradle
       uses: gradle/actions/setup-gradle@v6
       with:
         add-job-summary: never
+
     - name: Initialize CodeQL
       uses: github/codeql-action/init@v4
       with:
         languages: java
-    - name: Configure Maven Central mirror
-      if: ${{env.MAVEN_CENTRAL_MIRROR_ACCESS != ''}}
-      run: |
-        mkdir -p "${HOME}/.m2"
-        cp .github/maven/mirror-settings.xml "${HOME}/.m2/settings.xml"
-        echo "MAVEN_CENTRAL_MIRROR_URL=http://127.0.0.1:8080/artifacts/central" | tee -a "${GITHUB_ENV}"
+
     - name: Compile
       run: |
         ./gradlew allClasses
+
     - name: Perform CodeQL Analysis
       uses: github/codeql-action/analyze@v4
