@@ -70,6 +70,25 @@ jobs:
     env:
       BUILD_CACHE_ACCESS_KEY_ID: ${{secrets.OVH_US_GRADLE_BUILD_CACHE_ACCESS}}
       BUILD_CACHE_SECRET_KEY: ${{secrets.OVH_US_GRADLE_BUILD_CACHE_SECRET}}
+      MAVEN_CENTRAL_MIRROR_ACCESS: ${{secrets.OVH_US_MAVEN_CENTRAL_MIRROR_ACCESS}}
+    services:
+      kagami: &kagami-service
+        image: ghcr.io/making/kagami:jvm
+        ports:
+        - 8080:8080
+        env:
+          kagami.repositories.central.url: https://repo.maven.apache.org/maven2
+          kagami.repositories.gradle-plugins.url: https://plugins.gradle.org/m2
+          kagami.storage.type: s3
+          kagami.storage.s3.bucket: remal-maven-central-mirror
+          spring.cloud.aws.region.static: us-east-va
+          spring.cloud.aws.s3.endpoint: https://s3.us-east-va.io.cloud.ovh.us
+          spring.cloud.aws.s3.path-style-access-enabled: 'true'
+          spring.cloud.aws.credentials.access-key: ${{secrets.OVH_US_MAVEN_CENTRAL_MIRROR_ACCESS}}
+          spring.cloud.aws.credentials.secret-key: ${{secrets.OVH_US_MAVEN_CENTRAL_MIRROR_SECRET}}
+          kagami.upstream.failure-threshold: '2147483647' # effectively disables the circuit breaker: never opens
+          logging.level.am.ik.kagami.repository: DEBUG
+          management.otlp.metrics.export.enabled: 'false'
     steps:
     - name: Fail if fail-build label is present
       if: ${{github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'fail-build')}}
@@ -104,22 +123,22 @@ jobs:
           java-version: ${{env.DEFAULT_JAVA_VERSION}}
           distribution: temurin
 
-    - parallel:
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v6
-        with:
-          add-job-summary: never
-
-      - name: Setup Maven Central mirror
-        uses: ./.github/actions/setup-maven-central-mirror
-        with:
-          access-key: ${{secrets.OVH_US_MAVEN_CENTRAL_MIRROR_ACCESS}}
-          secret-key: ${{secrets.OVH_US_MAVEN_CENTRAL_MIRROR_SECRET}}
+    - name: Setup Gradle
+      uses: gradle/actions/setup-gradle@v6
+      with:
+        add-job-summary: never
 
     - name: Install remote build cache init script
       run: |
         mkdir --parents "${GRADLE_USER_HOME:-${HOME}/.gradle}/init.d"
         cp .github/gradle/remote-build-cache.init.gradle "${GRADLE_USER_HOME:-${HOME}/.gradle}/init.d/"
+
+    - name: Configure Maven Central mirror
+      if: ${{env.MAVEN_CENTRAL_MIRROR_ACCESS != ''}}
+      run: |
+        mkdir --parents "${HOME}/.m2"
+        cp .github/maven/mirror-settings.xml "${HOME}/.m2/settings.xml"
+        echo "MAVEN_CENTRAL_MIRROR_URL=http://127.0.0.1:8080/artifacts/central" | tee --append "${GITHUB_ENV}"
 
     - name: Download dependencies and compile classes
       run: |
@@ -208,6 +227,9 @@ jobs:
     env:
       DISABLE_COMPILATION: 'true'
       DISABLE_VERIFICATION: 'true'
+      MAVEN_CENTRAL_MIRROR_ACCESS: ${{secrets.OVH_US_MAVEN_CENTRAL_MIRROR_ACCESS}}
+    services:
+      kagami: *kagami-service
     steps:
     - name: Checkout repository
       uses: actions/checkout@v7
@@ -227,33 +249,33 @@ jobs:
         java-version: ${{env.DEFAULT_JAVA_VERSION}}
         distribution: temurin
 
-    - parallel:
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v6
-        with:
-          validate-wrappers: false
-          cache-read-only: true
-          add-job-summary: never
+    - name: Setup Gradle
+      uses: gradle/actions/setup-gradle@v6
+      with:
+        validate-wrappers: false
+        cache-read-only: true
+        add-job-summary: never
 
-      - name: Setup Maven Central mirror
-        uses: ./.github/actions/setup-maven-central-mirror
-        with:
-          access-key: ${{secrets.OVH_US_MAVEN_CENTRAL_MIRROR_ACCESS}}
-          secret-key: ${{secrets.OVH_US_MAVEN_CENTRAL_MIRROR_SECRET}}
+    - name: Download and extract workspace
+      uses: ./.github/actions/download-extract-workspace
 
-      - name: Download and extract workspace
-        uses: ./.github/actions/download-extract-workspace
+    - name: Configure Maven Central mirror
+      if: ${{env.MAVEN_CENTRAL_MIRROR_ACCESS != ''}}
+      run: |
+        mkdir -p "${HOME}/.m2"
+        cp .github/maven/mirror-settings.xml "${HOME}/.m2/settings.xml"
+        echo "MAVEN_CENTRAL_MIRROR_URL=http://127.0.0.1:8080/artifacts/central" | tee -a "${GITHUB_ENV}"
 
-      - name: Download all exec files
-        id: download-exec-files
-        uses: Wandalen/wretry.action/main@v3.8.0
-        with:
-          action: actions/download-artifact@v8
-          attempt_limit: 3
-          attempt_delay: 5000
-          with: |
-            pattern: 'jacoco-matrix-exec-files-*'
-            path: build/jacoco-matrix-exec-files
+    - name: Download all exec files
+      id: download-exec-files
+      uses: Wandalen/wretry.action/main@v3.8.0
+      with:
+        action: actions/download-artifact@v8
+        attempt_limit: 3
+        attempt_delay: 5000
+        with: |
+          pattern: 'jacoco-matrix-exec-files-*'
+          path: build/jacoco-matrix-exec-files
 
     - name: Calculate and display total coverage
       run: |
@@ -288,6 +310,9 @@ jobs:
     env:
       DISABLE_COMPILATION: 'true'
       DISABLE_VERIFICATION: 'true'
+      MAVEN_CENTRAL_MIRROR_ACCESS: ${{secrets.OVH_US_MAVEN_CENTRAL_MIRROR_ACCESS}}
+    services:
+      kagami: *kagami-service
     steps:
     - name: Get GitHub Token
       id: get-token
@@ -306,23 +331,8 @@ jobs:
     - name: Add problem matcher for Maven Central 429
       run: echo "::add-matcher::.github/problem-matchers/maven-central-429.json"
 
-    - parallel:
-      - name: Set DEFAULT_JAVA_VERSION
-        uses: ./.github/actions/set-default-java-version
-
-      - name: Read min supported Java version
-        id: min-java-version
-        uses: remal-github-actions/read-property@v1
-        with:
-          file: gradle.properties
-          property: 'java-runtime.min-version'
-
-      - name: Read min supported Gradle version
-        id: min-gradle-version
-        uses: remal-github-actions/read-property@v1
-        with:
-          file: gradle.properties
-          property: 'gradle-api.min-version'
+    - name: Set DEFAULT_JAVA_VERSION
+      uses: ./.github/actions/set-default-java-version
 
     - name: Setup Java ${{env.DEFAULT_JAVA_VERSION}}
       uses: actions/setup-java@v6
@@ -330,45 +340,58 @@ jobs:
         java-version: ${{env.DEFAULT_JAVA_VERSION}}
         distribution: temurin
 
-    - parallel:
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v6
-        with:
-          validate-wrappers: false
-          cache-read-only: true
-          add-job-summary: never
+    - name: Setup Gradle
+      uses: gradle/actions/setup-gradle@v6
+      with:
+        validate-wrappers: false
+        cache-read-only: true
+        add-job-summary: never
+    - name: Download and extract workspace
+      uses: ./.github/actions/download-extract-workspace
 
-      - name: Setup Maven Central mirror
-        uses: ./.github/actions/setup-maven-central-mirror
-        with:
-          access-key: ${{secrets.OVH_US_MAVEN_CENTRAL_MIRROR_ACCESS}}
-          secret-key: ${{secrets.OVH_US_MAVEN_CENTRAL_MIRROR_SECRET}}
+    - name: Configure Maven Central mirror
+      if: ${{env.MAVEN_CENTRAL_MIRROR_ACCESS != ''}}
+      run: |
+        mkdir -p "${HOME}/.m2"
+        cp .github/maven/mirror-settings.xml "${HOME}/.m2/settings.xml"
+        echo "MAVEN_CENTRAL_MIRROR_URL=http://127.0.0.1:8080/artifacts/central" | tee -a "${GITHUB_ENV}"
 
-      - name: Download and extract workspace
-        uses: ./.github/actions/download-extract-workspace
+    - name: Read min supported Java version
+      id: min-java-version
+      uses: remal-github-actions/read-property@v1
+      with:
+        file: gradle.properties
+        property: 'java-runtime.min-version'
 
-      - name: Retrieve max tested versions
-        id: max-tested-versions
-        uses: remal-github-actions/matrix-versions@v1
-        with:
-          matrix: |
-            java:
-              dependency: java
-              only:
-              - once
-              - lts
-              - stable
-              include:
-              - '[${{steps.min-java-version.outputs.value}},)'
-            gradle:
-              dependency: 'maven:name.remal.gradle-api:gradle-api'
-              repositories:
-              - 'https://maven.pkg.github.com/remal-gradle-api/packages'
-              only:
-              - once
-              - stable-minors+current-unstable
-              include:
-              - '[${{steps.min-gradle-version.outputs.value}},)'
+    - name: Read min supported Gradle version
+      id: min-gradle-version
+      uses: remal-github-actions/read-property@v1
+      with:
+        file: gradle.properties
+        property: 'gradle-api.min-version'
+
+    - name: Retrieve max tested versions
+      id: max-tested-versions
+      uses: remal-github-actions/matrix-versions@v1
+      with:
+        matrix: |
+          java:
+            dependency: java
+            only:
+            - once
+            - lts
+            - stable
+            include:
+            - '[${{steps.min-java-version.outputs.value}},)'
+          gradle:
+            dependency: 'maven:name.remal.gradle-api:gradle-api'
+            repositories:
+            - 'https://maven.pkg.github.com/remal-gradle-api/packages'
+            only:
+            - once
+            - stable-minors+current-unstable
+            include:
+            - '[${{steps.min-gradle-version.outputs.value}},)'
 
     - name: Execute push-back tasks
       env:
@@ -430,7 +453,17 @@ jobs:
     env:
       DISABLE_COMPILATION: 'true'
       DISABLE_VERIFICATION: 'true'
+      MAVEN_CENTRAL_MIRROR_ACCESS: ${{secrets.OVH_US_MAVEN_CENTRAL_MIRROR_ACCESS}}
+    services:
+      kagami: *kagami-service
     steps:
+    - name: Get GitHub Token
+      id: get-token
+      uses: remal/github-repository-token-issuer@v1
+      with:
+        scopes: |
+          contents: write
+
     - name: Checkout repository
       uses: actions/checkout@v7
       with:
@@ -440,22 +473,8 @@ jobs:
     - name: Add problem matcher for Maven Central 429
       run: echo "::add-matcher::.github/problem-matchers/maven-central-429.json"
 
-    - parallel:
-      - name: Get GitHub Token
-        id: get-token
-        uses: remal/github-repository-token-issuer@v1
-        with:
-          scopes: |
-            contents: write
-
-      - name: Set DEFAULT_JAVA_VERSION
-        uses: ./.github/actions/set-default-java-version
-
-      - name: Authenticate to Google Cloud
-        uses: google-github-actions/auth@v3
-        with:
-          workload_identity_provider: projects/203220814345/locations/global/workloadIdentityPools/github-pool/providers/allowed-owners
-          service_account: secrets-reader@remal-secrets.iam.gserviceaccount.com
+    - name: Set DEFAULT_JAVA_VERSION
+      uses: ./.github/actions/set-default-java-version
 
     - name: Setup Java ${{env.DEFAULT_JAVA_VERSION}}
       uses: actions/setup-java@v6
@@ -463,31 +482,36 @@ jobs:
         java-version: ${{env.DEFAULT_JAVA_VERSION}}
         distribution: temurin
 
-    - parallel:
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v6
-        with:
-          validate-wrappers: false
-          cache-read-only: true
-          add-job-summary: never
+    - name: Setup Gradle
+      uses: gradle/actions/setup-gradle@v6
+      with:
+        validate-wrappers: false
+        cache-read-only: true
+        add-job-summary: never
+    - name: Download and extract workspace
+      uses: ./.github/actions/download-extract-workspace
 
-      - name: Setup Maven Central mirror
-        uses: ./.github/actions/setup-maven-central-mirror
-        with:
-          access-key: ${{secrets.OVH_US_MAVEN_CENTRAL_MIRROR_ACCESS}}
-          secret-key: ${{secrets.OVH_US_MAVEN_CENTRAL_MIRROR_SECRET}}
+    - name: Configure Maven Central mirror
+      if: ${{env.MAVEN_CENTRAL_MIRROR_ACCESS != ''}}
+      run: |
+        mkdir -p "${HOME}/.m2"
+        cp .github/maven/mirror-settings.xml "${HOME}/.m2/settings.xml"
+        echo "MAVEN_CENTRAL_MIRROR_URL=http://127.0.0.1:8080/artifacts/central" | tee -a "${GITHUB_ENV}"
 
-      - name: Download and extract workspace
-        uses: ./.github/actions/download-extract-workspace
+    - name: Authenticate to Google Cloud
+      uses: google-github-actions/auth@v3
+      with:
+        workload_identity_provider: projects/203220814345/locations/global/workloadIdentityPools/github-pool/providers/allowed-owners
+        service_account: secrets-reader@remal-secrets.iam.gserviceaccount.com
 
-      - name: Retrieve secrets
-        id: retrieve-secrets
-        uses: google-github-actions/get-secretmanager-secrets@v3
-        with:
-          export_to_environment: false
-          secrets: |-
-            plugin-portal-key:remal-secrets/gradle-plugin-portal-key
-            plugin-portal-secret:remal-secrets/gradle-plugin-portal-secret
+    - name: Retrieve secrets
+      id: retrieve-secrets
+      uses: google-github-actions/get-secretmanager-secrets@v3
+      with:
+        export_to_environment: false
+        secrets: |-
+          plugin-portal-key:remal-secrets/gradle-plugin-portal-key
+          plugin-portal-secret:remal-secrets/gradle-plugin-portal-secret
 
     - name: Publish to Gradle Plugin Portal
       env:
@@ -526,7 +550,17 @@ jobs:
     env:
       DISABLE_COMPILATION: 'true'
       DISABLE_VERIFICATION: 'true'
+      MAVEN_CENTRAL_MIRROR_ACCESS: ${{secrets.OVH_US_MAVEN_CENTRAL_MIRROR_ACCESS}}
+    services:
+      kagami: *kagami-service
     steps:
+    - name: Get GitHub Token
+      id: get-token
+      uses: remal/github-repository-token-issuer@v1
+      with:
+        scopes: |
+          contents: write
+
     - name: Checkout repository
       uses: actions/checkout@v7
       with:
@@ -536,22 +570,8 @@ jobs:
     - name: Add problem matcher for Maven Central 429
       run: echo "::add-matcher::.github/problem-matchers/maven-central-429.json"
 
-    - parallel:
-      - name: Get GitHub Token
-        id: get-token
-        uses: remal/github-repository-token-issuer@v1
-        with:
-          scopes: |
-            contents: write
-
-      - name: Set DEFAULT_JAVA_VERSION
-        uses: ./.github/actions/set-default-java-version
-
-      - name: Authenticate to Google Cloud
-        uses: google-github-actions/auth@v3
-        with:
-          workload_identity_provider: projects/203220814345/locations/global/workloadIdentityPools/github-pool/providers/allowed-owners
-          service_account: secrets-reader@remal-secrets.iam.gserviceaccount.com
+    - name: Set DEFAULT_JAVA_VERSION
+      uses: ./.github/actions/set-default-java-version
 
     - name: Setup Java ${{env.DEFAULT_JAVA_VERSION}}
       uses: actions/setup-java@v6
@@ -559,33 +579,39 @@ jobs:
         java-version: ${{env.DEFAULT_JAVA_VERSION}}
         distribution: temurin
 
-    - parallel:
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v6
-        with:
-          validate-wrappers: false
-          cache-read-only: true
-          add-job-summary: never
+    - name: Setup Gradle
+      uses: gradle/actions/setup-gradle@v6
+      with:
+        validate-wrappers: false
+        cache-read-only: true
+        add-job-summary: never
 
-      - name: Setup Maven Central mirror
-        uses: ./.github/actions/setup-maven-central-mirror
-        with:
-          access-key: ${{secrets.OVH_US_MAVEN_CENTRAL_MIRROR_ACCESS}}
-          secret-key: ${{secrets.OVH_US_MAVEN_CENTRAL_MIRROR_SECRET}}
+    - name: Download and extract workspace
+      uses: ./.github/actions/download-extract-workspace
 
-      - name: Download and extract workspace
-        uses: ./.github/actions/download-extract-workspace
+    - name: Configure Maven Central mirror
+      if: ${{env.MAVEN_CENTRAL_MIRROR_ACCESS != ''}}
+      run: |
+        mkdir -p "${HOME}/.m2"
+        cp .github/maven/mirror-settings.xml "${HOME}/.m2/settings.xml"
+        echo "MAVEN_CENTRAL_MIRROR_URL=http://127.0.0.1:8080/artifacts/central" | tee -a "${GITHUB_ENV}"
 
-      - name: Retrieve secrets
-        id: retrieve-secrets
-        uses: google-github-actions/get-secretmanager-secrets@v3
-        with:
-          export_to_environment: false
-          secrets: |-
-            sonatype-username:remal-secrets/sonatype-username
-            sonatype-password:remal-secrets/sonatype-password
-            signing-key:remal-secrets/artifact-signing-key
-            signing-password:remal-secrets/artifact-signing-password
+    - name: Authenticate to Google Cloud
+      uses: google-github-actions/auth@v3
+      with:
+        workload_identity_provider: projects/203220814345/locations/global/workloadIdentityPools/github-pool/providers/allowed-owners
+        service_account: secrets-reader@remal-secrets.iam.gserviceaccount.com
+
+    - name: Retrieve secrets
+      id: retrieve-secrets
+      uses: google-github-actions/get-secretmanager-secrets@v3
+      with:
+        export_to_environment: false
+        secrets: |-
+          sonatype-username:remal-secrets/sonatype-username
+          sonatype-password:remal-secrets/sonatype-password
+          signing-key:remal-secrets/artifact-signing-key
+          signing-password:remal-secrets/artifact-signing-password
 
     - name: Publish to Maven Central
       env:
