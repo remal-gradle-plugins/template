@@ -67,46 +67,45 @@ jobs:
     - name: Add problem matcher for Maven Central 429
       run: echo "::add-matcher::.github/problem-matchers/maven-central-429.json"
 
-    - parallel:
-      - name: Create matrix info
-        id: matrix-info
-        uses: actions/github-script@v9
-        env:
-          MATRIX: ${{inputs.job-matrix-json}}
-        with:
-          script: |
-            const matrix = JSON.parse(process.env.MATRIX)
-            const token = Object.entries(matrix)
-              .map(([name, value]) => `${name}-${value}`)
-              .join('-') || 'default'
-            core.info(`token=${token}`)
-            core.setOutput('token', token)
-            const gradleArgs = Object.entries(matrix)
-              .map(([name, value]) => `"-P${name}.version=${value}"`)
-              .join(' ')
-            core.info(`gradle-args=${gradleArgs}`)
-            core.setOutput('gradle-args', gradleArgs)
+    - name: Create matrix info
+      id: matrix-info
+      uses: actions/github-script@v9
+      env:
+        MATRIX: ${{inputs.job-matrix-json}}
+      with:
+        script: |
+          const matrix = JSON.parse(process.env.MATRIX)
+          const token = Object.entries(matrix)
+            .map(([name, value]) => `${name}-${value}`)
+            .join('-') || 'default'
+          core.info(`token=${token}`)
+          core.setOutput('token', token)
+          const gradleArgs = Object.entries(matrix)
+            .map(([name, value]) => `"-P${name}.version=${value}"`)
+            .join(' ')
+          core.info(`gradle-args=${gradleArgs}`)
+          core.setOutput('gradle-args', gradleArgs)
 
-      - name: Initialize environment variables
-        uses: actions/github-script@v9
-        env:
-          PARENT_ENV_JSON: ${{inputs.env-json}}
-        with:
-          script: |
-            function setEnvVar(name, value) {
-              core.exportVariable(name, value)
-              core.info(`  ${name}=${value}`)
+    - name: Initialize environment variables
+      uses: actions/github-script@v9
+      env:
+        PARENT_ENV_JSON: ${{inputs.env-json}}
+      with:
+        script: |
+          function setEnvVar(name, value) {
+            core.exportVariable(name, value)
+            core.info(`  ${name}=${value}`)
+          }
+          const parentEnv = JSON.parse(process.env.PARENT_ENV_JSON)
+          for (const [name, value] of Object.entries(parentEnv)) {
+            if (process.env[name] == null) {
+              process.env[name] = value
+              setEnvVar(name, value)
             }
-            const parentEnv = JSON.parse(process.env.PARENT_ENV_JSON)
-            for (const [name, value] of Object.entries(parentEnv)) {
-              if (process.env[name] == null) {
-                process.env[name] = value
-                setEnvVar(name, value)
-              }
-            }
-            setEnvVar('CURRENT_JAVA_VERSION', '${{fromJSON(inputs.job-matrix-json)['java-runtime'] || ''}}' || process.env.DEFAULT_JAVA_VERSION || '')
-            setEnvVar('DISABLE_COMPILATION', 'true')
-            setEnvVar('DISABLE_VERIFICATION_EXCEPT_TESTS', 'true')
+          }
+          setEnvVar('CURRENT_JAVA_VERSION', '${{fromJSON(inputs.job-matrix-json)['java-runtime'] || ''}}' || process.env.DEFAULT_JAVA_VERSION || '')
+          setEnvVar('DISABLE_COMPILATION', 'true')
+          setEnvVar('DISABLE_VERIFICATION_EXCEPT_TESTS', 'true')
 
     - parallel:
       - name: Cancel on newer run
@@ -137,6 +136,7 @@ jobs:
         if: ${{runner.os == 'Linux' && env.MAVEN_CENTRAL_MIRROR_ACCESS != '' && env.MAVEN_CENTRAL_MIRROR_SECRET != ''}}
         run: |
           image="ghcr.io/making/kagami:jvm"
+          start=${SECONDS}
           for attempt in 1 2; do
             if docker pull "${image}"; then
               break
@@ -144,6 +144,8 @@ jobs:
             echo "::warning::Attempt ${attempt} to pull ${image} failed, retrying in 15s"
             sleep 15
           done
+          echo "Docker pull took $((SECONDS - start))s"
+          start=${SECONDS}
           # failure-threshold=2147483647 effectively disables the circuit breaker: never opens
           docker run --detach --publish 8080:8080 \
             --env "kagami.repositories.central.url=https://repo.maven.apache.org/maven2" \
@@ -159,33 +161,35 @@ jobs:
             --env "logging.level.am.ik.kagami.repository=DEBUG" \
             --env "management.otlp.metrics.export.enabled=false" \
             "${image}"
+          echo "Docker run took $((SECONDS - start))s"
+          start=${SECONDS}
           curl --silent --show-error --fail --retry 60 --retry-delay 1 --retry-all-errors \
             "http://127.0.0.1:8080/actuator/health" > /dev/null
+          echo "Healthcheck took $((SECONDS - start))s"
 
       - name: Download and extract workspace
         uses: ./.github/actions/download-extract-workspace
 
-    - parallel:
-      - name: Install remote build cache init script
-        run: |
-          mkdir --parents "${GRADLE_USER_HOME:-${HOME}/.gradle}/init.d"
-          cp .github/gradle/remote-build-cache.init.gradle "${GRADLE_USER_HOME:-${HOME}/.gradle}/init.d/"
+    - name: Install remote build cache init script
+      run: |
+        mkdir --parents "${GRADLE_USER_HOME:-${HOME}/.gradle}/init.d"
+        cp .github/gradle/remote-build-cache.init.gradle "${GRADLE_USER_HOME:-${HOME}/.gradle}/init.d/"
 
-      - name: Configure Maven Central mirror
-        if: ${{runner.os == 'Linux' && env.MAVEN_CENTRAL_MIRROR_ACCESS != '' && env.MAVEN_CENTRAL_MIRROR_SECRET != ''}}
-        run: |
-          mkdir --parents "${HOME}/.m2"
-          cp .github/maven/mirror-settings.xml "${HOME}/.m2/settings.xml"
-          echo "MAVEN_CENTRAL_MIRROR_URL=http://127.0.0.1:8080/artifacts/central" | tee --append "${GITHUB_ENV}"
+    - name: Configure Maven Central mirror
+      if: ${{runner.os == 'Linux' && env.MAVEN_CENTRAL_MIRROR_ACCESS != '' && env.MAVEN_CENTRAL_MIRROR_SECRET != ''}}
+      run: |
+        mkdir --parents "${HOME}/.m2"
+        cp .github/maven/mirror-settings.xml "${HOME}/.m2/settings.xml"
+        echo "MAVEN_CENTRAL_MIRROR_URL=http://127.0.0.1:8080/artifacts/central" | tee --append "${GITHUB_ENV}"
 
-      - name: Restore Gradle build cache
-        id: restore-gradle-build-cache
-        uses: actions/cache/restore@v6
-        with:
-          path: ${{env.GRADLE_USER_HOME || '~/.gradle'}}/caches/build-cache-*
-          key: gradle-build-cache-${{inputs.os}}-${{steps.matrix-info.outputs.token}}-${{github.sha}}
-          restore-keys: |
-            gradle-build-cache-${{inputs.os}}-${{steps.matrix-info.outputs.token}}-
+    - name: Restore Gradle build cache
+      id: restore-gradle-build-cache
+      uses: actions/cache/restore@v6
+      with:
+        path: ${{env.GRADLE_USER_HOME || '~/.gradle'}}/caches/build-cache-*
+        key: gradle-build-cache-${{inputs.os}}-${{steps.matrix-info.outputs.token}}-${{github.sha}}
+        restore-keys: |
+          gradle-build-cache-${{inputs.os}}-${{steps.matrix-info.outputs.token}}-
 
     - name: Execute tests
       run: |
